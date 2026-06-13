@@ -3,9 +3,11 @@
 from __future__ import annotations
 import json
 import re
-from typing import List, Optional, Dict, Any
+from typing import List, Dict, Any
 
 from PIL import Image
+from langchain_openai import ChatOpenAI
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from config import config
 from schemas import (
@@ -25,18 +27,23 @@ from rag import retrieve_similar_designs
 # LLM client factory
 # ---------------------------------------------------------------------------
 
-def _get_openai_client():
-    """Return an OpenAI-compatible client pointing at the configured provider."""
-    from openai import OpenAI
-
+def _get_llm_client() -> ChatOpenAI:
+    """Return a LangChain ChatOpenAI client configured for the active provider (OpenRouter or OpenAI)."""
     provider = config.get_llm_provider()
+    
     if provider == "openrouter":
-        return OpenAI(
+        return ChatOpenAI(
+            model=config.OPENROUTER_MODEL,
             api_key=config.OPENROUTER_API_KEY,
             base_url=config.OPENROUTER_BASE_URL,
-        ), config.OPENROUTER_MODEL
+            temperature=0.3,
+        )
     elif provider == "openai":
-        return OpenAI(api_key=config.OPENAI_API_KEY), "gpt-4o-mini"
+        return ChatOpenAI(
+            model="gpt-4o-mini",
+            api_key=config.OPENAI_API_KEY,
+            temperature=0.3,
+        )
     else:
         raise RuntimeError(
             "No LLM API key configured. Set OPENROUTER_API_KEY or OPENAI_API_KEY in .env"
@@ -49,9 +56,11 @@ def _call_vision_llm(
     images: List[Image.Image],
     max_tokens: int = 1200,
 ) -> str:
-    """Call vision-capable LLM with text + images. Returns raw text response."""
-    client, model = _get_openai_client()
+    """Call vision-capable LLM with text + images using LangChain. Returns raw text response."""
+    llm = _get_llm_client()
+    llm = llm.bind(max_tokens=max_tokens)
 
+    # Build message content with images
     content: List[dict] = [{"type": "text", "text": user_text}]
     for img in images:
         resized = resize_for_api(img, max_dim=1024)
@@ -61,31 +70,28 @@ def _call_vision_llm(
             "image_url": {"url": f"data:image/png;base64,{b64}", "detail": "auto"},
         })
 
-    response = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": content},
-        ],
-        max_tokens=max_tokens,
-        temperature=0.3,
-    )
-    return response.choices[0].message.content or ""
+    # Create messages with system and human roles
+    messages = [
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=content),
+    ]
+
+    response = llm.invoke(messages)
+    return response.content or ""
 
 
 def _call_text_llm(system_prompt: str, user_text: str, max_tokens: int = 800) -> str:
-    """Call LLM with text only (for agents that don't need images)."""
-    client, model = _get_openai_client()
-    response = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_text},
-        ],
-        max_tokens=max_tokens,
-        temperature=0.3,
-    )
-    return response.choices[0].message.content or ""
+    """Call LLM with text only using LangChain (for agents that don't need images)."""
+    llm = _get_llm_client()
+    llm = llm.bind(max_tokens=max_tokens)
+    
+    messages = [
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=user_text),
+    ]
+
+    response = llm.invoke(messages)
+    return response.content or ""
 
 
 def _extract_json(text: str) -> dict:
@@ -214,7 +220,7 @@ def run_ux_critique_agent(
         return UXCritiqueResult(
             score=data.get("score", 60),
             summary=data.get("summary", "UX critique completed."),
-            cognitive_load_level=data.get("cognitive_load_level", "medium"),
+            cognitive_load_level=data.get("cognitive_load_level", "medium"),  # type: ignore
             heuristic_violations=data.get("heuristic_violations", []),
             friction_points=data.get("friction_points", []),
             findings=_parse_findings(data.get("findings", [])),
@@ -276,7 +282,7 @@ def run_accessibility_agent(
         return AccessibilityResult(
             score=data.get("score", 60),
             compliance_score=data.get("compliance_score", 60),
-            wcag_level=data.get("wcag_level", "AA"),
+            wcag_level=data.get("wcag_level", "AA"),  # type: ignore
             summary=data.get("summary", "Accessibility audit completed."),
             issues=issues,
             findings=_parse_findings(data.get("findings", [])),
@@ -470,6 +476,8 @@ Return ONLY valid JSON:
 
 
 def run_coordinator_agent(agent_summaries: Dict[str, Any]) -> Dict[str, Any]:
+
+    # TODO: Reevaluate if we need to only send subset of summaries to avoid token limits. For now, truncate to 3000 chars.
     summaries_text = json.dumps(agent_summaries, indent=2)[:3000]
     user_text = f"Agent reports:\n{summaries_text}\n\nSynthesize and return JSON."
     try:

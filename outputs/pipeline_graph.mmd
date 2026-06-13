@@ -1,0 +1,31 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	visual_analysis(visual_analysis)
+	accessibility_audit(accessibility_audit)
+	ux_critique(ux_critique)
+	design_system(design_system)
+	market_research(market_research)
+	competitor_compare(competitor_compare)
+	coordinator(coordinator)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> accessibility_audit;
+	__start__ --> visual_analysis;
+	accessibility_audit --> competitor_compare;
+	accessibility_audit --> market_research;
+	competitor_compare --> coordinator;
+	design_system --> coordinator;
+	market_research --> coordinator;
+	ux_critique --> coordinator;
+	visual_analysis --> competitor_compare;
+	visual_analysis --> design_system;
+	visual_analysis --> market_research;
+	visual_analysis --> ux_critique;
+	coordinator --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
