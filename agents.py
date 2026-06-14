@@ -486,3 +486,372 @@ def run_coordinator_agent(agent_summaries: Dict[str, Any]) -> Dict[str, Any]:
             "executive_summary": f"Coordinator synthesis failed: {e}",
             "top_recommendations": [],
         }
+
+
+# ===========================================================================
+# INTERRUPT / COMMAND PATTERN FOR RECOMMENDATIONS REVIEW
+# ===========================================================================
+#
+# How it works in the LangGraph pipeline (graph.py):
+#
+#   graph.add_node("coordinator",   run_coordinator_node)
+#   graph.add_node("human_review",  recommendations_interrupt_node)   ← NEW
+#   graph.add_node("image_gen",     run_recommendations_image_node)   ← NEW
+#
+#   graph.add_edge("coordinator",  "human_review")
+#   graph.add_edge("human_review", "image_gen")
+#
+# The interrupt node raises NodeInterrupt, pausing the graph and surfacing
+# the coordinator's top_recommendations to the Streamlit UI.
+# The UI renders them for editing, then resumes the graph by calling:
+#
+#   graph.invoke(Command(resume=ReviewCommand(...)), config=thread_config)
+#
+# The image_gen node then renders the approved recommendations into a PNG.
+# ===========================================================================
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+# LangGraph interrupt — graceful import so the module loads even if langgraph
+# is not installed (agents can still be called individually).
+try:
+    from langgraph.types import interrupt, Command
+    _LANGGRAPH_AVAILABLE = True
+except ImportError:
+    _LANGGRAPH_AVAILABLE = False
+    # Minimal shims so type annotations below resolve at import time
+    class interrupt:  # type: ignore[no-redef]
+        pass
+    class Command:    # type: ignore[no-redef]
+        pass
+
+
+# ---------------------------------------------------------------------------
+# ReviewCommand — the value the human sends back via Command(resume=...)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ReviewCommand:
+    """
+    Encodes the human's decision after reviewing the coordinator's recommendations.
+
+    action:
+        "approve"  — accept all recommendations as-is and generate the image.
+        "edit"     — replace top_recommendations with the edited list below.
+        "reject"   — discard recommendations; skip image generation.
+
+    edited_recommendations:
+        Only used when action == "edit".  Each dict must match the
+        Recommendation schema: {"priority", "action", "rationale", "reference"?}
+
+    notes:
+        Optional free-text notes from the reviewer (stored in graph state).
+    """
+    action: Literal["approve", "edit", "reject"] = "approve"
+    edited_recommendations: List[Dict[str, Any]] = field(default_factory=list)
+    notes: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Interrupt node — call this as the "human_review" graph node
+# ---------------------------------------------------------------------------
+
+def recommendations_interrupt_node(state: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    LangGraph node that pauses execution and surfaces recommendations for human review.
+
+    Raises NodeInterrupt (via langgraph.types.interrupt) so the graph suspends.
+    When the caller resumes with Command(resume=ReviewCommand(...)), this node
+    returns an updated state slice that the next node (image_gen) reads.
+
+    State keys read:   "coordinator_result"  (dict with "top_recommendations")
+    State keys written: "approved_recommendations", "review_notes", "review_action"
+    """
+    coordinator_result: Dict[str, Any] = state.get("coordinator_result", {})
+    top_recs: List[Dict[str, Any]] = coordinator_result.get("top_recommendations", [])
+
+    if not _LANGGRAPH_AVAILABLE:
+        raise RuntimeError(
+            "langgraph is not installed. "
+            "Run: pip install langgraph  — then restart the app."
+        )
+
+    # ── PAUSE HERE ──────────────────────────────────────────────────────────
+    # interrupt() serialises top_recs into the graph checkpoint so the UI can
+    # display them.  Execution resumes when Command(resume=ReviewCommand(...))
+    # is passed back into graph.invoke() / graph.stream().
+    review_command: ReviewCommand = interrupt(
+        {
+            "type": "recommendations_review",
+            "message": (
+                "Review the top recommendations below. "
+                "Resume with ReviewCommand(action='approve'|'edit'|'reject', ...)."
+            ),
+            "top_recommendations": top_recs,
+        }
+    )
+    # ── RESUMED ─────────────────────────────────────────────────────────────
+
+    if review_command.action == "edit":
+        approved = review_command.edited_recommendations or top_recs
+    elif review_command.action == "reject":
+        approved = []
+    else:  # "approve"
+        approved = top_recs
+
+    return {
+        "approved_recommendations": approved,
+        "review_notes": review_command.notes,
+        "review_action": review_command.action,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Recommendations image generator
+# ---------------------------------------------------------------------------
+
+IMAGE_GEN_SYSTEM = """You are a visual design brief writer.
+Given a list of design recommendations, produce a detailed, self-contained
+image prompt that can be fed to an image generation model (e.g. DALL·E,
+Stable Diffusion, Flux) to create a professional design recommendation card.
+
+The card should:
+- Have a clean, modern dark-mode look with a white/gray card layout
+- Display a numbered list of the recommendations as legible text labels
+- Use clear section headers and priority color-coding:
+    critical → red  |  high → orange  |  medium → yellow  |  low → teal
+- Include a top title: "Design Recommendations"
+- Feel like a real design audit deliverable (think Figma handoff card)
+
+Return ONLY the image prompt string — no JSON, no preamble."""
+
+
+def generate_recommendations_image(
+    approved_recommendations: List[Dict[str, Any]],
+    overall_score: int = 0,
+    executive_summary: str = "",
+    output_path: Optional[str] = None,
+) -> Optional[str]:
+    """
+    Generate a recommendations summary image via the vision LLM.
+
+    The LLM is asked to produce a detailed image-generation prompt describing
+    a polished design-audit card.  That prompt is then rendered into a PNG
+    using the configured image provider (OpenAI images API when available,
+    otherwise a Pillow-drawn fallback card).
+
+    Args:
+        approved_recommendations: List of recommendation dicts after human review.
+        overall_score:            Overall design score from the coordinator.
+        executive_summary:        Short summary from the coordinator.
+        output_path:              Where to save the PNG.  Defaults to
+                                  <CHROMA_PERSIST_DIR>/../recommendations_card.png
+
+    Returns:
+        Absolute path to the saved PNG, or None if generation failed.
+    """
+    import os
+
+    if output_path is None:
+        outputs_dir = os.path.join(os.path.dirname(config.CHROMA_PERSIST_DIR), "..")
+        output_path = os.path.abspath(
+            os.path.join(outputs_dir, "outputs", "recommendations_card.png")
+        )
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+
+    if not approved_recommendations:
+        _draw_fallback_card(
+            [], overall_score, executive_summary, output_path,
+            note="No recommendations approved."
+        )
+        return output_path
+
+    # ── Step 1: ask the LLM to write a rich image prompt ────────────────────
+    recs_text = "\n".join(
+        f"{i+1}. [{r.get('priority','medium').upper()}] {r.get('action','')}"
+        f" — {r.get('rationale','')}"
+        for i, r in enumerate(approved_recommendations)
+    )
+    user_text = (
+        f"Overall design score: {overall_score}/100\n"
+        f"Executive summary: {executive_summary}\n\n"
+        f"Recommendations:\n{recs_text}\n\n"
+        "Write the image generation prompt for the recommendations card."
+    )
+    try:
+        image_prompt = _call_text_llm(IMAGE_GEN_SYSTEM, user_text, max_tokens=400).strip()
+    except Exception as e:
+        image_prompt = ""
+        print(f"[image_gen] LLM prompt generation failed: {e}")
+
+    # ── Step 2: try OpenAI Images API (dall-e-3) ────────────────────────────
+    provider = config.get_llm_provider()
+    generated = False
+
+    if provider in ("openai",) and config.OPENAI_API_KEY and image_prompt:
+        try:
+            from openai import OpenAI
+            oai = OpenAI(api_key=config.OPENAI_API_KEY)
+            resp = oai.images.generate(
+                model="dall-e-3",
+                prompt=image_prompt[:1000],
+                size="1024x1024",
+                response_format="b64_json",
+                n=1,
+            )
+            import base64
+            img_bytes = base64.b64decode(resp.data[0].b64_json)
+            with open(output_path, "wb") as fh:
+                fh.write(img_bytes)
+            generated = True
+        except Exception as e:
+            print(f"[image_gen] DALL·E generation failed, falling back to Pillow: {e}")
+
+    # ── Step 3: Pillow fallback — always works, no extra API key needed ──────
+    if not generated:
+        _draw_fallback_card(
+            approved_recommendations, overall_score, executive_summary,
+            output_path, llm_prompt=image_prompt,
+        )
+
+    return output_path
+
+
+def _draw_fallback_card(
+    recommendations: List[Dict[str, Any]],
+    overall_score: int,
+    executive_summary: str,
+    output_path: str,
+    note: str = "",
+    llm_prompt: str = "",
+) -> None:
+    """
+    Render a styled recommendations card as a PNG using Pillow only.
+    No external image API required.  Used when DALL·E is unavailable or fails.
+    """
+    from PIL import Image as PILImage, ImageDraw, ImageFont
+    import textwrap
+
+    # ── Canvas setup ─────────────────────────────────────────────────────────
+    W, H = 900, max(700, 220 + len(recommendations) * 110)
+    img = PILImage.new("RGB", (W, H), color=(18, 18, 24))   # near-black bg
+    draw = ImageDraw.Draw(img)
+
+    # Colour palette
+    PRIORITY_COLORS = {
+        "critical": (239, 68,  68),   # red-500
+        "high":     (249, 115, 22),   # orange-500
+        "medium":   (234, 179, 8),    # yellow-500
+        "low":      (20,  184, 166),  # teal-500
+    }
+    WHITE   = (255, 255, 255)
+    GRAY    = (160, 160, 180)
+    CARD_BG = (30,  30,  42)
+    ACCENT  = (99,  102, 241)         # indigo-500
+
+    # Fonts — fall back to default if truetype unavailable
+    def _font(size: int):
+        try:
+            return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", size)
+        except Exception:
+            return ImageFont.load_default()
+
+    def _font_reg(size: int):
+        try:
+            return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", size)
+        except Exception:
+            return ImageFont.load_default()
+
+    # ── Header bar ───────────────────────────────────────────────────────────
+    draw.rectangle([(0, 0), (W, 72)], fill=ACCENT)
+    draw.text((24, 18), "Design Recommendations", font=_font(26), fill=WHITE)
+    score_label = f"Score: {overall_score}/100"
+    draw.text((W - 160, 22), score_label, font=_font(22), fill=WHITE)
+
+    # ── Executive summary ────────────────────────────────────────────────────
+    y = 88
+    if executive_summary:
+        for line in textwrap.wrap(executive_summary, width=90)[:3]:
+            draw.text((24, y), line, font=_font_reg(14), fill=GRAY)
+            y += 20
+    y += 10
+
+    # ── Recommendation cards ─────────────────────────────────────────────────
+    if note:
+        draw.text((24, y), note, font=_font(16), fill=GRAY)
+    else:
+        for idx, rec in enumerate(recommendations):
+            priority = rec.get("priority", "medium").lower()
+            color    = PRIORITY_COLORS.get(priority, PRIORITY_COLORS["medium"])
+            action   = rec.get("action", "")
+            rationale= rec.get("rationale", "")
+            ref      = rec.get("reference", "")
+
+            # Card background
+            card_top = y
+            draw.rounded_rectangle([(20, card_top), (W - 20, card_top + 96)],
+                                    radius=10, fill=CARD_BG)
+            # Priority pill
+            draw.rounded_rectangle([(32, card_top + 10), (32 + 90, card_top + 30)],
+                                    radius=8, fill=color)
+            draw.text((38, card_top + 11), priority.upper(), font=_font(12), fill=WHITE)
+
+            # Index number
+            draw.text((140, card_top + 10), f"#{idx + 1}", font=_font(14), fill=color)
+
+            # Action text
+            for i, line in enumerate(textwrap.wrap(action, width=80)[:2]):
+                draw.text((32, card_top + 36 + i * 18), line, font=_font(14), fill=WHITE)
+
+            # Rationale text
+            rationale_lines = textwrap.wrap(rationale, width=95)[:2]
+            for i, line in enumerate(rationale_lines):
+                draw.text((32, card_top + 64 + i * 14), line, font=_font_reg(12), fill=GRAY)
+
+            if ref:
+                draw.text((W - 24 - len(ref) * 7, card_top + 76),
+                          ref, font=_font_reg(11), fill=ACCENT)
+
+            y += 110
+
+    # ── Footer ────────────────────────────────────────────────────────────────
+    draw.rectangle([(0, H - 32), (W, H)], fill=(12, 12, 18))
+    draw.text((24, H - 22), "Multimodal Design Analysis Suite",
+              font=_font_reg(11), fill=GRAY)
+    if llm_prompt:
+        snippet = llm_prompt[:80] + ("…" if len(llm_prompt) > 80 else "")
+        draw.text((24, H - 10), f"Prompt: {snippet}", font=_font_reg(9), fill=(80, 80, 100))
+
+    img.save(output_path, "PNG")
+
+
+# ---------------------------------------------------------------------------
+# LangGraph node wrapper — add as "image_gen" node in graph.py
+# ---------------------------------------------------------------------------
+
+def run_recommendations_image_node(state: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    LangGraph node.  Reads approved_recommendations from state (written by the
+    human_review interrupt node) and generates the recommendations card PNG.
+
+    State keys read:    "approved_recommendations", "coordinator_result"
+    State keys written: "recommendations_image_path"
+
+    Wire it in graph.py:
+        graph.add_node("image_gen", run_recommendations_image_node)
+        graph.add_edge("human_review", "image_gen")
+    """
+    approved: List[Dict[str, Any]] = state.get("approved_recommendations", [])
+    coord: Dict[str, Any]          = state.get("coordinator_result", {})
+    action: str                    = state.get("review_action", "approve")
+
+    if action == "reject" or not approved:
+        return {"recommendations_image_path": None}
+
+    path = generate_recommendations_image(
+        approved_recommendations=approved,
+        overall_score=coord.get("overall_score", 0),
+        executive_summary=coord.get("executive_summary", ""),
+    )
+    return {"recommendations_image_path": path}

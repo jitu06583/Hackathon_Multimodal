@@ -10,7 +10,11 @@ class Config:
     # OpenRouter (preferred)
     OPENROUTER_API_KEY: str = os.getenv("OPENROUTER_API_KEY", "")
     OPENROUTER_MODEL: str = os.getenv(
-        "OPENROUTER_MODEL", "meta-llama/llama-3.2-11b-vision-instruct:free"
+        "OPENROUTER_MODEL",
+        # Full OpenRouter model slug required — bare "Qwen2.5-VL" is rejected by the API.
+        # Alternatives: "meta-llama/llama-3.2-11b-vision-instruct:free"
+        #               "google/gemini-flash-1.5"
+        "qwen/qwen2.5-vl-72b-instruct",
     )
     OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
 
@@ -48,7 +52,7 @@ class Config:
         return bool(cls.TAVILY_API_KEY)
 
     @classmethod
-    def has_embeddings(cls) -> bool:
+    def has_embedments(cls) -> bool:
         """sentence-transformers works offline; HF_TOKEN only needed for gated models."""
         return True
 

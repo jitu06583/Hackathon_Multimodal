@@ -12,7 +12,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    HRFlowable, KeepTogether,
+    HRFlowable, KeepTogether, PageBreak
 )
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
 
@@ -58,38 +58,42 @@ def _build_styles():
     styles = {
         "title": ParagraphStyle(
             "ReportTitle", parent=base["Title"],
-            fontSize=22, textColor=BRAND_BLUE, spaceAfter=4,
-            fontName="Helvetica-Bold",
+            fontSize=22, textColor=BRAND_BLUE, spaceAfter=6,
+            fontName="Helvetica-Bold", alignment=TA_LEFT
         ),
         "subtitle": ParagraphStyle(
             "Subtitle", parent=base["Normal"],
-            fontSize=10, textColor=MID_GRAY, spaceAfter=10,
+            fontSize=10, textColor=MID_GRAY, spaceAfter=12,
         ),
         "h2": ParagraphStyle(
             "H2", parent=base["Heading2"],
-            fontSize=14, textColor=BRAND_BLUE, spaceBefore=12, spaceAfter=4,
-            fontName="Helvetica-Bold",
+            fontSize=14, textColor=BRAND_BLUE, spaceBefore=14, spaceAfter=6,
+            fontName="Helvetica-Bold", keepWithNext=True
         ),
         "h3": ParagraphStyle(
             "H3", parent=base["Heading3"],
-            fontSize=11, textColor=DARK_GRAY, spaceBefore=8, spaceAfter=3,
-            fontName="Helvetica-Bold",
+            fontSize=11, textColor=DARK_GRAY, spaceBefore=10, spaceAfter=4,
+            fontName="Helvetica-Bold", keepWithNext=True
         ),
         "body": ParagraphStyle(
             "Body", parent=base["Normal"],
-            fontSize=9, textColor=DARK_GRAY, spaceAfter=4, leading=14,
+            fontSize=9, textColor=DARK_GRAY, spaceAfter=6, leading=14,
         ),
         "small": ParagraphStyle(
             "Small", parent=base["Normal"],
-            fontSize=8, textColor=MID_GRAY, spaceAfter=2,
+            fontSize=8, textColor=DARK_GRAY, spaceAfter=2, leading=11,
+        ),
+        "table_header": ParagraphStyle(
+            "TableHeader", parent=base["Normal"],
+            fontSize=9, fontName="Helvetica-Bold", textColor=colors.white,
         ),
         "score_label": ParagraphStyle(
             "ScoreLabel", parent=base["Normal"],
-            fontSize=9, textColor=MID_GRAY, alignment=TA_CENTER,
+            fontSize=10, textColor=MID_GRAY, alignment=TA_CENTER, fontName="Helvetica-Bold"
         ),
         "score_value": ParagraphStyle(
             "ScoreValue", parent=base["Normal"],
-            fontSize=24, fontName="Helvetica-Bold", textColor=BRAND_BLUE,
+            fontSize=26, fontName="Helvetica-Bold", textColor=BRAND_BLUE,
             alignment=TA_CENTER,
         ),
     }
@@ -114,14 +118,13 @@ def _score_color(score: int) -> colors.Color:
 
 def _cover_section(report: FinalReport, styles: dict) -> list:
     story = []
-    story.append(Spacer(1, 20 * mm))
+    story.append(Spacer(1, 10 * mm))
     story.append(Paragraph("Multimodal AI Design Analysis Suite", styles["title"]))
     story.append(Paragraph(
         f"Generated: {datetime.now().strftime('%B %d, %Y %H:%M')}",
         styles["subtitle"]
     ))
-    story.append(HRFlowable(width="100%", thickness=1, color=BRAND_BLUE))
-    story.append(Spacer(1, 6 * mm))
+    story.append(HRFlowable(width="100%", thickness=1.5, color=BRAND_BLUE, spaceAfter=15))
 
     # Overall score card
     score_color = _score_color(report.overall_score)
@@ -132,23 +135,23 @@ def _cover_section(report: FinalReport, styles: dict) -> list:
             Paragraph(f'<font color="#{score_color.hexval()[2:]}"><b>{report.overall_score}/100</b></font>',
                       styles["score_value"]),
         ]],
-        colWidths=[80 * mm],
+        colWidths=[180 * mm],  # Matches total printable width perfectly
     )
     score_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), LIGHT_GRAY),
         ("BOX", (0, 0), (-1, -1), 0.5, MID_GRAY),
-        ("ROUNDEDCORNERS", [4]),
+        ("ROUNDEDCORNERS", [4, 4, 4, 4]),
         ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-        ("TOPPADDING", (0, 0), (-1, -1), 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 10),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
     ]))
     story.append(score_table)
-    story.append(Spacer(1, 5 * mm))
+    story.append(Spacer(1, 6 * mm))
 
     # Executive summary
     story.append(Paragraph("Executive Summary", styles["h2"]))
     story.append(Paragraph(report.executive_summary, styles["body"]))
-    story.append(Spacer(1, 5 * mm))
+    story.append(Spacer(1, 6 * mm))
 
     return story
 
@@ -157,32 +160,36 @@ def _agent_scores_table(report: FinalReport, styles: dict) -> list:
     story = []
     story.append(Paragraph("Agent Score Summary", styles["h2"]))
 
-    rows = [["Agent", "Score", "Summary"]]
+    headers = [
+        Paragraph("Agent", styles["table_header"]),
+        Paragraph("Score", styles["table_header"]),
+        Paragraph("Summary", styles["table_header"])
+    ]
+    rows = [headers]
+
     for agent in report.all_agent_results():
         score_str = f"{agent.score}/100"
         rows.append([
             Paragraph(agent.agent_name, styles["body"]),
             Paragraph(f'<font color="#{_score_color(agent.score).hexval()[2:]}"><b>{score_str}</b></font>',
                       styles["body"]),
-            Paragraph(agent.summary[:150], styles["small"]),
+            Paragraph(agent.summary, styles["small"]),
         ])
 
     if len(rows) > 1:
-        t = Table(rows, colWidths=[45 * mm, 25 * mm, 105 * mm])
+        # Adjusted width sum = 180mm to match margins perfectly
+        t = Table(rows, colWidths=[45 * mm, 25 * mm, 110 * mm])
         t.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), BRAND_BLUE),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, 0), 9),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT_GRAY]),
-            ("GRID", (0, 0), (-1, -1), 0.25, MID_GRAY),
+            ("GRID", (0, 0), (-1, -1), 0.5, MID_GRAY),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
         ]))
         story.append(t)
 
-    story.append(Spacer(1, 5 * mm))
+    story.append(Spacer(1, 6 * mm))
     return story
 
 
@@ -204,24 +211,33 @@ def _recommendations_section(report: FinalReport, styles: dict) -> list:
 
     for i, rec in enumerate(recs, 1):
         pc = PRIORITY_COLORS.get(rec.priority, MID_GRAY)
-        priority_badge = f'<font color="#{pc.hexval()[2:]}">■</font> {rec.priority.upper()}'
+        priority_badge = f'<font color="#{pc.hexval()[2:]}"><b>■ {rec.priority.upper()}</b></font>'
         header = Paragraph(f"{i}. {rec.action}", styles["h3"])
         priority_p = Paragraph(priority_badge, styles["small"])
-        rationale_p = Paragraph(f"<i>{rec.rationale}</i>", styles["small"])
-        block = KeepTogether([header, priority_p, rationale_p, Spacer(1, 2 * mm)])
+        rationale_p = Paragraph(f"<i>{rec.rationale}</i>", styles["body"])
+
+        # Wrapped in a KeepTogether block to ensure recommendations don't break awkwardly across pages
+        block = KeepTogether([header, priority_p, rationale_p, Spacer(1, 3 * mm)])
         story.append(block)
 
-    story.append(Spacer(1, 5 * mm))
+    story.append(Spacer(1, 4 * mm))
     return story
 
 
 def _findings_section(agent: AgentResult, styles: dict) -> list:
     story = []
     story.append(Paragraph(f"{agent.agent_name} — Findings", styles["h2"]))
-    story.append(Paragraph(agent.summary, styles["body"]))
+
+    if agent.summary:
+        story.append(Paragraph(agent.summary, styles["body"]))
 
     if agent.findings:
-        rows = [["Severity", "Region", "Finding"]]
+        headers = [
+            Paragraph("Severity", styles["table_header"]),
+            Paragraph("Region", styles["table_header"]),
+            Paragraph("Finding", styles["table_header"])
+        ]
+        rows = [headers]
         for f in agent.findings:
             sc = SEVERITY_COLORS.get(f.severity, MID_GRAY)
             rows.append([
@@ -229,21 +245,19 @@ def _findings_section(agent: AgentResult, styles: dict) -> list:
                 Paragraph(f.region, styles["small"]),
                 Paragraph(f.text, styles["small"]),
             ])
-        t = Table(rows, colWidths=[25 * mm, 35 * mm, 115 * mm])
+        # Total layout width = 180mm
+        t = Table(rows, colWidths=[25 * mm, 35 * mm, 120 * mm])
         t.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), DARK_GRAY),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, 0), 8),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT_GRAY]),
-            ("GRID", (0, 0), (-1, -1), 0.25, MID_GRAY),
+            ("GRID", (0, 0), (-1, -1), 0.5, MID_GRAY),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("TOPPADDING", (0, 0), (-1, -1), 3),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ]))
         story.append(t)
 
-    story.append(Spacer(1, 4 * mm))
+    story.append(Spacer(1, 6 * mm))
     return story
 
 
@@ -253,29 +267,33 @@ def _rag_section(report: FinalReport, styles: dict) -> list:
     story = []
     story.append(Paragraph("RAG Reference Design Matches", styles["h2"]))
 
-    rows = [["Title", "Category", "Similarity", "Rationale"]]
+    headers = [
+        Paragraph("Title", styles["table_header"]),
+        Paragraph("Category", styles["table_header"]),
+        Paragraph("Similarity", styles["table_header"]),
+        Paragraph("Rationale", styles["table_header"])
+    ]
+    rows = [headers]
     for m in report.rag_matches[:6]:
         rows.append([
             Paragraph(m.title, styles["small"]),
             Paragraph(m.category, styles["small"]),
             Paragraph(f"{m.similarity_score:.0%}", styles["small"]),
-            Paragraph(m.rationale[:120], styles["small"]),
+            Paragraph(m.rationale, styles["small"]),
         ])
 
-    t = Table(rows, colWidths=[45 * mm, 30 * mm, 20 * mm, 80 * mm])
+    # Total layout width = 180mm
+    t = Table(rows, colWidths=[45 * mm, 30 * mm, 20 * mm, 85 * mm])
     t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), BRAND_INDIGO),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, 0), 8),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT_GRAY]),
-        ("GRID", (0, 0), (-1, -1), 0.25, MID_GRAY),
+        ("GRID", (0, 0), (-1, -1), 0.5, MID_GRAY),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
     ]))
     story.append(t)
-    story.append(Spacer(1, 4 * mm))
+    story.append(Spacer(1, 6 * mm))
     return story
 
 
@@ -285,11 +303,12 @@ def _rag_section(report: FinalReport, styles: dict) -> list:
 
 def generate_pdf_report(report: FinalReport, output_path: str) -> str:
     """
-    Generate a PDF report from FinalReport and save to output_path.
+    Generate a highly clean PDF report from FinalReport and save to output_path.
     Returns the output path.
     """
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
+    # Margins expanded slightly to 15mm. Full content width = 210 - 30 = 180mm.
     doc = SimpleDocTemplate(
         output_path,
         pagesize=A4,
@@ -313,19 +332,20 @@ def generate_pdf_report(report: FinalReport, output_path: str) -> str:
 
     # Per-agent findings
     for agent in report.all_agent_results():
-        if agent and agent.findings:
+        if agent and (agent.findings or agent.summary):
             story.extend(_findings_section(agent, styles))
 
     # RAG matches
     story.extend(_rag_section(report, styles))
 
-    # Footer note
-    story.append(HRFlowable(width="100%", thickness=0.5, color=MID_GRAY))
-    story.append(Spacer(1, 2 * mm))
-    story.append(Paragraph(
+    # Footer note layout container
+    footer_story = []
+    footer_story.append(HRFlowable(width="100%", thickness=0.5, color=MID_GRAY, spaceBefore=10, spaceAfter=4))
+    footer_story.append(Paragraph(
         "Generated by Multimodal AI Design Analysis Suite · Powered by LangGraph + OpenRouter",
         ParagraphStyle("footer", fontSize=7, textColor=MID_GRAY, alignment=TA_CENTER),
     ))
+    story.append(KeepTogether(footer_story))
 
     doc.build(story)
     return output_path

@@ -20,7 +20,8 @@ def get_embedder():
     global _embedder
     if _embedder is None:
         from sentence_transformers import SentenceTransformer
-        model_name = "all-MiniLM-L6-v2"
+        model_name = "google/siglip2-base-patch16-224"
+        print(f"Loading embedding model: {model_name}...")
         _embedder = SentenceTransformer(model_name)
     return _embedder
 
@@ -83,11 +84,15 @@ def seed_reference_index(force: bool = False) -> int:
 
     if not force and collection.count() > 0:
         return collection.count()
-
+    print("Seeding reference design index from sample data...")
+    print(f"Current count: {collection.count()}. Force reindex: {force}")
+    print(f"Loading data from: {config.SAMPLE_DATA_PATH}")
     if not os.path.exists(config.SAMPLE_DATA_PATH):
+        print(f"Sample data file not found: {config.SAMPLE_DATA_PATH}")
         return 0
 
     with open(config.SAMPLE_DATA_PATH, "r", encoding="utf-8") as f:
+        print(f"Reading sample data from: {config.SAMPLE_DATA_PATH}")
         designs = json.load(f)
 
     ids = [str(d["id"]) for d in designs]

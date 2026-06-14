@@ -14,3 +14,6 @@ tavily-python>=0.3.0
 duckduckgo-search>=6.0.0
 requests>=2.31.0
 numpy>=1.26.0
+python-dotenv 
+torchvision>=2.0.0
+reportlab>=4.0.0
