@@ -1,0 +1,152 @@
+[
+  {
+    "id": "1",
+    "title": "Stripe Dashboard — Payments Overview",
+    "category": "SaaS dashboard",
+    "platform": "web",
+    "style": "minimal, data-dense",
+    "description": "Clean data dashboard with strong typographic hierarchy, consistent blue accent system, well-spaced metric cards, and clear CTA placement. Uses a 12-column grid with generous whitespace.",
+    "tags": ["dashboard", "payments", "fintech", "data", "metrics", "SaaS"],
+    "url": "https://stripe.com"
+  },
+  {
+    "id": "2",
+    "title": "Airbnb Listing Page — Mobile",
+    "category": "e-commerce mobile",
+    "platform": "mobile",
+    "style": "photo-forward, warm, friendly",
+    "description": "High-impact hero image, sticky bottom CTA, clear price hierarchy, star ratings prominently displayed. Touch targets exceed 44px. Strong contrast on key actions.",
+    "tags": ["mobile", "listing", "booking", "travel", "e-commerce", "photo"],
+    "url": "https://airbnb.com"
+  },
+  {
+    "id": "3",
+    "title": "Notion Workspace — Sidebar Navigation",
+    "category": "productivity app",
+    "platform": "web",
+    "style": "minimal, customizable, neutral",
+    "description": "Collapsible sidebar with clear visual hierarchy, icon + label patterns, drag-handle affordances, and subtle hover states. Neutral color palette with strong contrast ratios.",
+    "tags": ["sidebar", "navigation", "productivity", "workspace", "minimal"],
+    "url": "https://notion.so"
+  },
+  {
+    "id": "4",
+    "title": "Duolingo Lesson Screen — Mobile",
+    "category": "education mobile",
+    "platform": "mobile",
+    "style": "gamified, colorful, encouraging",
+    "description": "Progress bar at top, large tap targets, clear question hierarchy, immediate feedback states (green/red), character illustration for engagement. Very low cognitive load.",
+    "tags": ["mobile", "gamification", "education", "progress", "tap targets"],
+    "url": "https://duolingo.com"
+  },
+  {
+    "id": "5",
+    "title": "Linear — Issue Tracker",
+    "category": "project management",
+    "platform": "web",
+    "style": "dark mode, power-user, keyboard-first",
+    "description": "Dense but organized issue list, keyboard shortcut indicators, status indicators with color coding, collapsible sections. Consistent design token usage throughout.",
+    "tags": ["project management", "dark mode", "issue tracker", "developer tools"],
+    "url": "https://linear.app"
+  },
+  {
+    "id": "6",
+    "title": "Spotify Now Playing — Mobile",
+    "category": "media mobile",
+    "platform": "mobile",
+    "style": "dark, bold, music-forward",
+    "description": "Album art dominates screen, playback controls have 44px+ touch targets, dynamic color extraction from album art, progress scrubber with haptic feedback affordance.",
+    "tags": ["mobile", "media", "music", "dark theme", "playback controls"],
+    "url": "https://spotify.com"
+  },
+  {
+    "id": "7",
+    "title": "Figma Canvas — Design Tool",
+    "category": "creative tool",
+    "platform": "web",
+    "style": "professional, tool-dense, neutral",
+    "description": "Left panel for layers/assets, top toolbar for tools, right panel for properties. Persistent canvas with contextual toolbars. Excellent use of icon consistency and density.",
+    "tags": ["design tool", "canvas", "layers", "toolbar", "professional"],
+    "url": "https://figma.com"
+  },
+  {
+    "id": "8",
+    "title": "Apple App Store — App Detail Page",
+    "category": "app marketplace",
+    "platform": "mobile",
+    "style": "clean, Apple HIG compliant",
+    "description": "Screenshot carousel, rating breakdown, developer info, clear install CTA. Uses SF Pro typography, 8pt spacing grid, system colors for dark/light mode support.",
+    "tags": ["app store", "mobile", "Apple", "marketplace", "install CTA"],
+    "url": "https://apps.apple.com"
+  },
+  {
+    "id": "9",
+    "title": "Slack — Direct Messages",
+    "category": "communication app",
+    "platform": "web",
+    "style": "familiar, dense, workhorse",
+    "description": "Channel list sidebar, message thread, input area. Clear read/unread state, emoji reactions, inline image previews, timestamp patterns. High information density without overwhelm.",
+    "tags": ["messaging", "chat", "sidebar", "communication", "workspace"],
+    "url": "https://slack.com"
+  },
+  {
+    "id": "10",
+    "title": "Robinhood — Stock Detail Mobile",
+    "category": "fintech mobile",
+    "platform": "mobile",
+    "style": "green-focused, bold metrics",
+    "description": "Price chart dominates, color-coded gain/loss states, scrollable detail cards below fold, fixed buy/sell CTA at bottom. Clear visual hierarchy for financial data.",
+    "tags": ["fintech", "mobile", "chart", "stocks", "trading", "CTA"],
+    "url": "https://robinhood.com"
+  },
+  {
+    "id": "11",
+    "title": "Onboarding Flow — SaaS",
+    "category": "onboarding",
+    "platform": "web",
+    "style": "welcoming, step-by-step, minimal",
+    "description": "Progress indicator at top, single focus per screen, large heading + supporting copy, primary CTA and skip option, social proof element. Reduces cognitive load by hiding complexity.",
+    "tags": ["onboarding", "wizard", "progress", "SaaS", "signup"],
+    "url": ""
+  },
+  {
+    "id": "12",
+    "title": "E-commerce Checkout — Mobile",
+    "category": "checkout",
+    "platform": "mobile",
+    "style": "trust-building, minimal distractions",
+    "description": "Sticky order summary, inline form validation, autofill-friendly input labels, secure badge near payment. Address autocomplete reduces friction. Guest checkout prominently offered.",
+    "tags": ["checkout", "e-commerce", "form", "payment", "mobile", "conversion"],
+    "url": ""
+  },
+  {
+    "id": "13",
+    "title": "Healthcare Patient Portal — Web",
+    "category": "healthcare",
+    "platform": "web",
+    "style": "accessible, calm, trust-building",
+    "description": "WCAG AA compliant, large text sizes, sufficient contrast on all interactive elements, clear navigation for appointment, records, and messaging. Calm blue-white palette.",
+    "tags": ["healthcare", "accessibility", "portal", "WCAG", "patient"],
+    "url": ""
+  },
+  {
+    "id": "14",
+    "title": "Food Delivery App — Restaurant Menu",
+    "category": "food delivery",
+    "platform": "mobile",
+    "style": "food-forward, appetizing imagery",
+    "description": "Category tabs at top, food card grid with price and rating, sticky add-to-cart bar at bottom. High-quality food photography. Clear item modification flow.",
+    "tags": ["food", "mobile", "menu", "delivery", "e-commerce", "category tabs"],
+    "url": ""
+  },
+  {
+    "id": "15",
+    "title": "Analytics Dashboard — Dark Mode",
+    "category": "analytics",
+    "platform": "web",
+    "style": "dark, data-rich, professional",
+    "description": "Multi-chart layout, time-range selectors, KPI cards at top, color-coded series in charts, export actions. Consistent spacing grid, clear data labels.",
+    "tags": ["analytics", "dark mode", "charts", "dashboard", "KPI", "data"],
+    "url": ""
+  }
+]
